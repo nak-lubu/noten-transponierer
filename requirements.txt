@@ -1,0 +1,10 @@
+homr[cpu]>=1.0,<2
+numpy>=2
+opencv-python-headless>=4.10
+pillow>=12.1
+pypdfium2>=4,<6
+requests>=2.32
+resvg-py>=0.6,<1
+soundfile>=0.13
+streamlit>=1.52,<2
+verovio>=6.0,<7
