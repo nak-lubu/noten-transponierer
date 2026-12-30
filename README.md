@@ -18,6 +18,10 @@ Tonartvorzeichnung und korrekt gesetzten Versetzungszeichen.
 - **Stimme wählen:** jede Notenzeile einzeln, bei mehrstimmigen Zeilen auch nur
   Ober- oder Unterstimme
 - **Transponieren:** ±1 Halbton und ±1 Oktave per Knopf, bis ±2 Oktaven
+- **Seiten auswählen:** aus einem größeren PDF (z. B. Liederheft) nicht benötigte Seiten
+  entfernen, damit nur ein Lied erkannt wird
+- **Alle Stimmen:** das ganze Stück sauber neu gesetzt, transponierbar, als PDF und
+  MusicXML; alle Stimmen zusammen mit einem Instrument abspielen
 - **Notieren für:** Stimme für transponierende Instrumente umschreiben, z. B. für das
   Altsaxophon (Es) eine große Sexte höher (aus C-Dur wird A-Dur); auch Horn (F),
   Klarinette, Trompete und Fagott, jeweils im üblichen Schlüssel

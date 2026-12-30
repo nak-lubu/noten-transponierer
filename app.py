@@ -13,7 +13,9 @@ from notentool import audio, edit, omr, order, render, repeats, score, transpose
 IMAGE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp"]
 XML_TYPES = ["musicxml", "xml"]
 LIMIT = 24
+MAX_SHOWN = 30  # so viele Seiten eines PDFs sind anfangs ausgewählt
 CONCERT = "klingend (wie im Original)"
+ALL = "Alle Stimmen (ganzes Stück)"
 
 st.set_page_config(page_title="Noten-Transponierer", page_icon="🎼", layout="wide")
 
@@ -45,7 +47,7 @@ def recognize(pages: tuple[Page, ...]) -> tuple[str, dict, list[str]]:
     return score.to_xml(result.root), result.positions, result.warnings
 
 
-@st.cache_data(show_spinner=False, max_entries=100)
+@st.cache_data(show_spinner=False, max_entries=300)
 def preview(data: bytes, page: int, side: int | None = None, size: int = 1200):
     image = load(data, page, side, dpi=110)
     image.thumbnail((size, 2 * size))
@@ -63,13 +65,13 @@ def page_count(data: bytes) -> int:
 
 
 @st.cache_data(show_spinner=False, max_entries=50)
-def engrave(xml: str) -> list[str]:
-    return render.render_svg(xml)
+def engrave(xml: str, staves: int) -> list[str]:
+    return render.render_svg(xml, staves)
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
-def make_pdf(xml: str) -> bytes:
-    return render.svg_to_pdf(render.render_svg(xml))
+def make_pdf(xml: str, staves: int) -> bytes:
+    return render.svg_to_pdf(render.render_svg(xml, staves))
 
 
 @st.cache_data(show_spinner=False, max_entries=10)
@@ -79,7 +81,7 @@ def make_audio(xml: str, name: str, bpm: int, first_measure: int, shift: int) ->
     )
 
 
-def player(xml: str, measures: int, file_name: str) -> None:
+def player(xml: str, measures: int, file_name: str, whole: bool) -> None:
     state = st.session_state
     state.play_from = min(state.get("play_from", 1), measures)
     with st.container(border=True):
@@ -92,6 +94,8 @@ def player(xml: str, measures: int, file_name: str) -> None:
         # Für ein Instrument notiert: Es bestimmt den Klang, egal womit abgespielt wird
         written_for = state.get("written_for", CONCERT)
         offset = audio.INSTRUMENTS[name if written_for == CONCERT else written_for].sounds_at
+        if whole:  # die Partitur steht klingend da, egal welches Instrument sie spielt
+            offset = 0
         sounding = bool(offset) and st.checkbox(
             f"Klingend wie auf dem echten Instrument ({offset:+d} Halbtöne zur Notation)",
             key="as_sounding",
@@ -118,46 +122,90 @@ def move_file(file_id: str, direction: int) -> None:
     st.session_state.order = order.move(st.session_state.order, file_id, direction)
 
 
+def remove_page(file_id: str, page: int) -> None:
+    st.session_state.setdefault(f"removed_{file_id}", set()).add(page)
+
+
+def restore_pages(file_id: str) -> None:
+    st.session_state[f"removed_{file_id}"] = set()
+
+
+def choose_pages(file, data: bytes, count: int) -> list[int]:
+    """Seiten eines PDFs als Miniaturen; nicht benötigte lassen sich entfernen."""
+    removed = st.session_state.get(f"removed_{file.file_id}", set())
+    with st.container(border=True):
+        st.markdown(f"**Seiten von {file.name}**")
+        first, last = st.slider(
+            "Bereich", 1, count, (1, min(count, MAX_SHOWN)), key=f"pages_{file.file_id}",
+            help="Grob eingrenzen, danach einzelne Seiten mit dem Papierkorb entfernen.",
+        )
+        in_range = range(first, last + 1)
+        kept = [page for page in in_range if page not in removed]
+        info, restore = st.columns([3, 2], vertical_alignment="center")
+        info.caption(f"{len(kept)} von {count} Seiten werden verwendet. "
+                     "Deine PDF-Datei selbst bleibt unverändert.")
+        gone = len(in_range) - len(kept)
+        if gone:
+            restore.button(f"Entfernte zurückholen ({gone})", icon=":material/undo:",
+                           key=f"restore_{file.file_id}", on_click=restore_pages,
+                           args=(file.file_id,), width="stretch")
+        per_row = 5
+        for start in range(0, len(kept), per_row):
+            for column, page in zip(st.columns(per_row), kept[start : start + per_row]):
+                with column.container(border=True):
+                    st.image(preview(data, page, None, 600), width="stretch")
+                    st.button(f"Seite {page}", icon=":material/delete:",
+                              help=f"Seite {page} entfernen",
+                              key=f"remove_{file.file_id}_{page}", on_click=remove_page,
+                              args=(file.file_id, page), width="stretch")
+    return kept
+
+
 def arrange(files: list) -> tuple[Page, ...]:
     """Zeigt alle Dateien zum Anordnen; liefert die Seiten in gewählter Reihenfolge."""
     if len(files) > 1:
         st.caption("Mit den Pfeilen bringst du die Blätter in die richtige Reihenfolge.")
+    cards, page_lists = st.container(), st.container()
     pages = []
     per_row = 4
     for start in range(0, len(files), per_row):
-        row = st.columns(per_row if len(files) > 1 else 2)
+        row = cards.columns(per_row if len(files) > 1 else 2)
         for i, column in enumerate(row[: len(files) - start], start):
             file = files[i]
             data = file.getvalue()
-            with column.container(border=True):
-                st.markdown(f"**{i + 1}.** {file.name}")
-                try:
-                    count = page_count(data)
-                    first = last = 1
-                    if count > 1:
-                        first, last = st.slider(
-                            "Seiten", 1, count, (1, min(count, 4)), key=f"pages_{file.file_id}"
+            try:
+                count = page_count(data)
+                kept = [1]
+                if count > 1:
+                    with page_lists:
+                        kept = choose_pages(file, data, count)
+                with column.container(border=True):
+                    st.markdown(f"**{i + 1}.** {file.name}")
+                    spread = False
+                    if kept:
+                        if count == 1:
+                            st.image(preview(data, 1, None, 600), width="stretch")
+                        spread = st.checkbox(
+                            "Doppelseite (links | rechts)", value=is_spread(data, kept[0]),
+                            key=f"spread_{file.file_id}",
+                            help="Aufgeschlagenes Buch: Beide Seiten werden getrennt gelesen, "
+                            "erst die linke, dann die rechte.",
                         )
-                    st.image(preview(data, first, None, 600), width="stretch")
-                    spread = st.checkbox(
-                        "Doppelseite (links | rechts)", value=is_spread(data, first),
-                        key=f"spread_{file.file_id}",
-                        help="Aufgeschlagenes Buch: Beide Seiten werden getrennt gelesen, "
-                        "erst die linke, dann die rechte.",
-                    )
-                except omr.RecognitionError as error:
-                    raise omr.RecognitionError(f"{file.name}: {error}") from error
-                if len(files) > 1:
-                    back, forward = st.columns(2)
-                    back.button("←", help="Nach vorn", width="stretch",
-                                key=f"back_{file.file_id}", on_click=move_file,
-                                args=(file.file_id, -1), disabled=i == 0)
-                    forward.button("→", help="Nach hinten", width="stretch",
-                                   key=f"forward_{file.file_id}",
-                                   on_click=move_file, args=(file.file_id, 1),
-                                   disabled=i == len(files) - 1)
+                    else:
+                        st.caption("Keine Seite ausgewählt")
+                    if len(files) > 1:
+                        back, forward = st.columns(2)
+                        back.button("←", help="Nach vorn", width="stretch",
+                                    key=f"back_{file.file_id}", on_click=move_file,
+                                    args=(file.file_id, -1), disabled=i == 0)
+                        forward.button("→", help="Nach hinten", width="stretch",
+                                       key=f"forward_{file.file_id}",
+                                       on_click=move_file, args=(file.file_id, 1),
+                                       disabled=i == len(files) - 1)
+            except omr.RecognitionError as error:
+                raise omr.RecognitionError(f"{file.name}: {error}") from error
             sides = (0, 1) if spread else (None,)
-            pages += [(data, page, side) for page in range(first, last + 1) for side in sides]
+            pages += [(data, page, side) for page in kept for side in sides]
     return tuple(pages)
 
 
@@ -331,6 +379,10 @@ try:
         recognized = "source" in st.session_state
         with st.expander("Blätter und Reihenfolge", expanded=not recognized):
             pages = arrange(files)
+        if not pages:
+            st.info("Es ist keine Seite ausgewählt. Hole entfernte Seiten zurück oder "
+                    "ändere den Bereich.")
+            st.stop()
         source = tuple((hashlib.sha256(data).hexdigest(), page, side) for data, page, side in pages)
 
     if st.session_state.get("source") != source:
@@ -343,6 +395,9 @@ try:
             if "source" in st.session_state:
                 st.info("Die Auswahl oder Reihenfolge hat sich geändert. Eine neue Erkennung "
                         "ersetzt das bisherige Ergebnis samt Korrekturen.")
+            if len(pages) > 6:
+                st.caption(f"{len(pages)} Seiten dauern mehrere Minuten. Enthält das PDF mehrere "
+                           "Lieder, entferne oben die Seiten, die du nicht brauchst.")
             if not st.button(f"Noten erkennen ({count})", type="primary"):
                 st.stop()
             with st.spinner(
@@ -374,7 +429,12 @@ for warning in st.session_state.warnings:
 
 voices = score.list_voices(root)
 left, right = st.columns(2)
-voice = left.selectbox("Stimme", voices, format_func=lambda v: v.label, key="voice")
+staves = sum(v.line == "all" for v in voices)
+voice = left.selectbox(
+    "Stimme", [ALL, *voices] if staves > 1 else voices, index=1 if staves > 1 else 0,
+    format_func=lambda v: v if v == ALL else v.label, key="voice",
+)
+whole = voice == ALL
 title = right.text_input("Titel", st.session_state.found_title, key="title")
 
 st.markdown("**Tonhöhe ändern**")
@@ -392,17 +452,24 @@ for column, (label, amount) in zip(
 buttons[4].button(
     "Zurücksetzen", on_click=reset, width="stretch",
     disabled=st.session_state.semitones == 0
-    and st.session_state.get("written_for", CONCERT) == CONCERT,
+    and (whole or st.session_state.get("written_for", CONCERT) == CONCERT),
 )
-written_for = st.selectbox(
-    "Notieren für",
-    [CONCERT, *(n for n, i in audio.INSTRUMENTS.items() if i.clef)],
-    key="written_for",
-    on_change=choose_written_for,
-    help="Schreibt die Stimme so um, dass das Instrument die Originaltöne spielt. "
-    "Das Altsaxophon (Es) bekommt sie eine große Sexte höher: Für ein klingendes C steht "
-    "dort A, aus C-Dur wird A-Dur. Geht davon aus, dass dein Blatt klingend notiert ist.",
-)
+if whole:
+    written_for = CONCERT
+    # Streamlit vergisst Felder, die gerade nicht zu sehen sind: Auswahl aufheben
+    for key in ("written_for", "as_sounding"):
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+else:
+    written_for = st.selectbox(
+        "Notieren für",
+        [CONCERT, *(n for n, i in audio.INSTRUMENTS.items() if i.clef)],
+        key="written_for",
+        on_change=choose_written_for,
+        help="Schreibt die Stimme so um, dass das Instrument die Originaltöne spielt. "
+        "Das Altsaxophon (Es) bekommt sie eine große Sexte höher: Für ein klingendes C steht "
+        "dort A, aus C-Dur wird A-Dur. Geht davon aus, dass dein Blatt klingend notiert ist.",
+    )
 
 with st.expander("Schreibweise"):
     simplify = st.checkbox("Doppelvorzeichen vereinfachen (z. B. fisis als g schreiben)")
@@ -410,10 +477,14 @@ with st.expander("Schreibweise"):
 
 written = 0 if written_for == CONCERT else -audio.INSTRUMENTS[written_for].sounds_at
 semitones = st.session_state.semitones + written
-original = score.make_part(root, voice)
 clef = "" if written_for == CONCERT else audio.INSTRUMENTS[written_for].clef
-result = score.make_part(root, voice, semitones, title, simplify, courtesy, clef)
-old_key = transpose.key_name(transpose.first_key(original.find("part")))
+if whole:
+    result = score.make_full(root, semitones, title, simplify, courtesy)
+    source_part = root.find("part")
+else:
+    result = score.make_part(root, voice, semitones, title, simplify, courtesy, clef)
+    source_part = score.make_part(root, voice).find("part")
+old_key = transpose.key_name(transpose.first_key(source_part))
 new_key = transpose.key_name(transpose.first_key(result.find("part")))
 unit = "Halbton" if abs(semitones) == 1 else "Halbtöne"
 st.markdown(
@@ -431,26 +502,30 @@ if written_for != CONCERT:
 
 result_xml = score.to_xml(result)
 try:
-    svg_pages = engrave(result_xml)
+    shown_staves = staves if whole else 1
+    svg_pages = engrave(result_xml, shown_staves)
 except ValueError as error:
     st.error(str(error))
     st.stop()
 
-name = f"{stem}_stimme{voices.index(voice) + 1}_{semitones:+d}"
+part_name = "alle_stimmen" if whole else f"stimme{voices.index(voice) + 1}"
+name = f"{stem}_{part_name}_{semitones:+d}"
 
 if st.toggle("🔁 Wiederholungen", key="repeating"):
     repeat_panel(root)
 
 if st.toggle("🔊 Anhören", key="listening"):
-    player(result_xml, len(result.findall("part/measure")), name)
+    player(result_xml, len(result.find("part").findall("measure")), name, whole)
 
-notes = edit.list_notes(result)
+notes = [] if whole else edit.list_notes(result)
+if whole:
+    st.caption("✏️ Noten korrigierst du bei den Einzelstimmen; hier erscheint alles korrigiert.")
 if notes and st.toggle("✏️ Noten korrigieren", key="correcting"):
     selected = correction_panel(notes)
     # Nur die Seite mit der gewählten Note zeigen
     svg_pages = [render.highlight(s, selected) for s in svg_pages if f'id="{selected}"' in s]
 
-part_tab, original_tab = st.tabs(["Einzelstimme", "Vorlage"])
+part_tab, original_tab = st.tabs(["Ganzes Stück" if whole else "Einzelstimme", "Vorlage"])
 with part_tab:
     for svg in svg_pages:
         st.image(svg.replace("<svg ", '<svg style="background:white" ', 1), width="stretch")
@@ -463,10 +538,11 @@ with original_tab:
 
 downloads = st.columns(3)
 downloads[0].download_button(
-    "Stimme als PDF", lambda: make_pdf(result_xml), f"{name}.pdf", "application/pdf", width="stretch"
+    f"{'Ganzes Stück' if whole else 'Stimme'} als PDF",
+    lambda: make_pdf(result_xml, shown_staves), f"{name}.pdf", "application/pdf", width="stretch",
 )
 downloads[1].download_button(
-    "Stimme als MusicXML",
+    f"{'Ganzes Stück' if whole else 'Stimme'} als MusicXML",
     result_xml,
     f"{name}.musicxml",
     "application/vnd.recordare.musicxml+xml",
