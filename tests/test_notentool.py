@@ -626,3 +626,63 @@ def test_bassoon_and_horn_get_their_notation(name, first, clef):
         assert render.render_svg(score.to_xml(part))
     pitch = convert("C4", 0, -instrument.sounds_at, clef=instrument.clef).find(".//pitch")
     assert (pitch.findtext("step"), pitch.findtext("octave")) == first
+
+
+def two_parts(second_attributes="", first_length=4):
+    """Zwei Takte je Stimme: oben c'' (Takt 1 evtl. zu kurz), unten c'."""
+    def part(name, octave, length, extra):
+        def measure(number, duration, attributes=""):
+            return (f'<measure number="{number}">{attributes}'
+                    '<direction><direction-type><metronome><beat-unit>quarter</beat-unit>'
+                    '<per-minute>90</per-minute></metronome></direction-type></direction>'
+                    f'<note><pitch><step>C</step><octave>{octave}</octave></pitch>'
+                    f'<duration>{duration}</duration><voice>1</voice></note></measure>')
+        attributes = ('<attributes><divisions>1</divisions><key><fifths>0</fifths></key>'
+                      f'{extra}</attributes>')
+        return f'<part id="{name}">{measure(1, length, attributes)}{measure(2, 4)}</part>'
+    return score.parse(
+        '<score-partwise><part-list><score-part id="P1"><part-name/></score-part>'
+        '<score-part id="P2"><part-name/></score-part></part-list>'
+        + part("P1", 5, first_length, "") + part("P2", 4, 4, second_attributes)
+        + "</score-partwise>")
+
+
+def test_full_score_keeps_all_voices_and_transposes_them():
+    root = two_parts()
+    before = score.to_xml(root)
+    full = score.make_full(root, 2, "Titel")
+    assert score.to_xml(root) == before
+    assert full.findtext("work/work-title") == "Titel"
+    assert [p.findtext("measure/attributes/key/fifths") for p in full.findall("part")] == ["2", "2"]
+    assert [p.findtext(".//pitch/step") for p in full.findall("part")] == ["D", "D"]
+    # Tempo nur über der obersten Zeile
+    assert [len(list(p.iter("metronome"))) for p in full.findall("part")] == [2, 0]
+    assert render.render_svg(score.to_xml(full), 2)
+
+
+def test_full_score_of_piano_keeps_both_staves():
+    root = score.parse((HERE / "klavier.musicxml").read_text())
+    full = score.make_full(root, 0)
+    pitches = lambda r: [n.findtext("pitch/step") for n in r.iter("note")]
+    assert pitches(full) == pitches(root)
+    lines = [v for v in score.list_voices(root) if v.line == "all"]
+    single = {(t.start, t.pitch) for v in lines for t in audio.tones(score.make_part(root, v))}
+    assert {(t.start, t.pitch) for t in audio.tones(full)} == single
+
+
+def test_all_voices_sound_together_even_if_a_measure_is_too_short():
+    found = {(t.start, t.pitch) for t in audio.tones(two_parts(first_length=3))}
+    assert found == {(0, 72), (0, 60), (4, 72), (4, 60)}
+
+
+def test_transposing_instruments_and_unison_in_full_score():
+    # Zweite Stimme notiert c', klingt durch <transpose> eine Oktave höher: Einklang
+    extra = "<transpose><chromatic>0</chromatic><octave-change>1</octave-change></transpose>"
+    found = [(t.start, t.pitch) for t in audio.tones(two_parts(extra))]
+    assert found == [(0, 72), (4, 72)]
+
+
+def test_repeats_apply_to_all_voices():
+    root = two_parts()
+    repeats.add_repeat(root, 1, 1, 2)
+    assert len(audio.tones(root)) == 6
