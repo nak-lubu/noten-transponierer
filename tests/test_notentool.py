@@ -344,7 +344,7 @@ def test_mp3_uses_sounding_pitch(monkeypatch):
         asked.append(pitches), {p: sine(p) for p in pitches})[1])
     alto = audio.INSTRUMENTS["Altsaxophon (Es)"]
     assert len(audio.make_mp3(convert("A4"), alto, 100)) > 1000
-    audio.make_mp3(convert("A4"), alto, 100, as_sounding=True)
+    audio.make_mp3(convert("A4"), alto, 100, shift=alto.sounds_at)
     assert asked == [{69}, {60}]
 
 
@@ -601,3 +601,13 @@ def test_models_go_to_a_writable_copy(tmp_path, monkeypatch):
     folder = Path(omr._environment(tmp_path / "b")["PYTHONPATH"].split(omr.os.pathsep)[0])
     assert (folder / "homr" / "main.py").exists()
     assert (folder / "rapidocr" / "__init__.py").exists()
+
+
+@pytest.mark.parametrize("fifths, written", [(-3, 0), (-1, 2), (0, 3), (1, 4), (2, 5)])
+def test_alto_sax_is_written_a_major_sixth_higher(fifths, written):
+    alto = audio.INSTRUMENTS["Altsaxophon (Es)"]
+    part = convert("C4 E4 G4", fifths, -alto.sounds_at).find("part")
+    assert int(part.findtext("measure/attributes/key/fifths")) == written
+    notes = [(p.findtext("step"), int(float(p.findtext("alter") or 0)), p.findtext("octave"))
+             for p in part.iter("pitch")]
+    assert notes == [("A", 0, "4"), ("C", 1, "5"), ("E", 0, "5")]
