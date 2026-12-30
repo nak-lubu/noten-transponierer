@@ -611,3 +611,18 @@ def test_alto_sax_is_written_a_major_sixth_higher(fifths, written):
     notes = [(p.findtext("step"), int(float(p.findtext("alter") or 0)), p.findtext("octave"))
              for p in part.iter("pitch")]
     assert notes == [("A", 0, "4"), ("C", 1, "5"), ("E", 0, "5")]
+
+
+@pytest.mark.parametrize("name, first, clef", [
+    ("Fagott", ("C", "4"), ("F", "4")), ("Horn (F)", ("G", "4"), ("G", "2"))])
+def test_bassoon_and_horn_get_their_notation(name, first, clef):
+    instrument = audio.INSTRUMENTS[name]
+    for number in (0, -1):  # höchste und tiefste Zeile: Violin- und Bassschlüssel
+        root = score.parse((HERE / "klavier.musicxml").read_text())
+        part = score.make_part(root, score.list_voices(root)[number],
+                               -instrument.sounds_at, clef=instrument.clef)
+        found = [(c.findtext("sign"), c.findtext("line")) for c in part.iter("clef")]
+        assert found == [clef]
+        assert render.render_svg(score.to_xml(part))
+    pitch = convert("C4", 0, -instrument.sounds_at, clef=instrument.clef).find(".//pitch")
+    assert (pitch.findtext("step"), pitch.findtext("octave")) == first
