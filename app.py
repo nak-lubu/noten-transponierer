@@ -396,7 +396,7 @@ buttons[4].button(
 )
 written_for = st.selectbox(
     "Notieren für",
-    [CONCERT, *(n for n, i in audio.INSTRUMENTS.items() if i.sounds_at)],
+    [CONCERT, *(n for n, i in audio.INSTRUMENTS.items() if i.clef)],
     key="written_for",
     on_change=choose_written_for,
     help="Schreibt die Stimme so um, dass das Instrument die Originaltöne spielt. "
@@ -411,7 +411,8 @@ with st.expander("Schreibweise"):
 written = 0 if written_for == CONCERT else -audio.INSTRUMENTS[written_for].sounds_at
 semitones = st.session_state.semitones + written
 original = score.make_part(root, voice)
-result = score.make_part(root, voice, semitones, title, simplify, courtesy)
+clef = "" if written_for == CONCERT else audio.INSTRUMENTS[written_for].clef
+result = score.make_part(root, voice, semitones, title, simplify, courtesy, clef)
 old_key = transpose.key_name(transpose.first_key(original.find("part")))
 new_key = transpose.key_name(transpose.first_key(result.find("part")))
 unit = "Halbton" if abs(semitones) == 1 else "Halbtöne"
@@ -420,10 +421,13 @@ st.markdown(
     if semitones
     else f"**Originaltonhöhe** · {old_key}"
 )
-if written:
+if written_for != CONCERT:
     own = st.session_state.semitones
-    st.caption(f"Notiert für {written_for}: {written:+d} Halbtöne gegenüber dem Klang"
-               + (f", dazu {own:+d} von dir eingestellt" if own else "") + ".")
+    shifted = f"{written:+d} Halbtöne gegenüber dem Klang" if written else "wie es klingt"
+    st.caption(f"Notiert für {written_for}: {shifted}"
+               + (f", dazu {own:+d} von dir eingestellt" if own else "")
+               + f", im {'Bass' if clef == 'F' else 'Violin'}schlüssel."
+               + " Liegt die Stimme zu hoch oder zu tief, hilft der Oktav-Knopf.")
 
 result_xml = score.to_xml(result)
 try:

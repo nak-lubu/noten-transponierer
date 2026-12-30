@@ -19,7 +19,8 @@ Tonartvorzeichnung und korrekt gesetzten Versetzungszeichen.
   Ober- oder Unterstimme
 - **Transponieren:** ±1 Halbton und ±1 Oktave per Knopf, bis ±2 Oktaven
 - **Notieren für:** Stimme für transponierende Instrumente umschreiben, z. B. für das
-  Altsaxophon (Es) eine große Sexte höher (aus C-Dur wird A-Dur)
+  Altsaxophon (Es) eine große Sexte höher (aus C-Dur wird A-Dur); auch Horn (F),
+  Klarinette, Trompete und Fagott, jeweils im üblichen Schlüssel
 - **Korrigieren:** Note für Note durchgehen (Buttons oder Pfeiltasten), falsch
   erkannte Töne höher oder tiefer setzen, dazu die ungefähre Stelle der Vorlage
 - **Anhören:** Einzelstimme mit Klavier, Saxophonen, Klarinette, Flöte, Streichern und
