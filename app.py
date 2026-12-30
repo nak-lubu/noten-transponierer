@@ -13,6 +13,7 @@ from notentool import audio, edit, omr, order, render, repeats, score, transpose
 IMAGE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp"]
 XML_TYPES = ["musicxml", "xml"]
 LIMIT = 24
+CONCERT = "klingend (wie im Original)"
 
 st.set_page_config(page_title="Noten-Transponierer", page_icon="🎼", layout="wide")
 
@@ -72,9 +73,9 @@ def make_pdf(xml: str) -> bytes:
 
 
 @st.cache_data(show_spinner=False, max_entries=10)
-def make_audio(xml: str, name: str, bpm: int, first_measure: int, as_sounding: bool) -> bytes:
+def make_audio(xml: str, name: str, bpm: int, first_measure: int, shift: int) -> bytes:
     return audio.make_mp3(
-        score.parse(xml), audio.INSTRUMENTS[name], bpm, first_measure, as_sounding
+        score.parse(xml), audio.INSTRUMENTS[name], bpm, first_measure, shift
     )
 
 
@@ -88,14 +89,16 @@ def player(xml: str, measures: int, file_name: str) -> None:
         first_measure = row[2].number_input("Ab Takt", 1, measures, key="play_from")
         pressed = row[3].button("Abspielen", icon=":material/play_arrow:", type="primary",
                                 width="stretch")
-        offset = audio.INSTRUMENTS[name].sounds_at
-        as_sounding = bool(offset) and st.checkbox(
+        # Für ein Instrument notiert: Es bestimmt den Klang, egal womit abgespielt wird
+        written_for = state.get("written_for", CONCERT)
+        offset = audio.INSTRUMENTS[name if written_for == CONCERT else written_for].sounds_at
+        sounding = bool(offset) and st.checkbox(
             f"Klingend wie auf dem echten Instrument ({offset:+d} Halbtöne zur Notation)",
             key="as_sounding",
             help="Aus: Du hörst genau die notierten Töne. An: Du hörst, was herauskommt, "
             "wenn jemand auf diesem Instrument vom Blatt spielt.",
         )
-        settings = (xml, name, bpm, first_measure, as_sounding)
+        settings = (xml, name, bpm, first_measure, offset if sounding else 0)
         if pressed:
             state.playing = settings
         if state.get("playing") != settings:
@@ -164,6 +167,14 @@ def shift(amount: int) -> None:
 
 def reset() -> None:
     st.session_state.semitones = 0
+    st.session_state.written_for = CONCERT
+
+
+def choose_written_for() -> None:
+    state = st.session_state
+    if state.written_for != CONCERT:
+        state.instrument = state.written_for
+        state.as_sounding = True
 
 
 def select_note(note_id: str) -> None:
@@ -347,6 +358,7 @@ try:
             found_title=score.find_title(recognized_score) or stem,
             source=source, xml=xml, positions=positions, warnings=warnings,
             semitones=0, undo=[], note_measure=1,
+            written_for=CONCERT,
         )
         st.session_state.pop("voice", None)
         st.session_state.pop("note", None)
@@ -378,14 +390,26 @@ for column, (label, amount) in zip(
         width="stretch",
     )
 buttons[4].button(
-    "Zurücksetzen", on_click=reset, disabled=st.session_state.semitones == 0, width="stretch"
+    "Zurücksetzen", on_click=reset, width="stretch",
+    disabled=st.session_state.semitones == 0
+    and st.session_state.get("written_for", CONCERT) == CONCERT,
+)
+written_for = st.selectbox(
+    "Notieren für",
+    [CONCERT, *(n for n, i in audio.INSTRUMENTS.items() if i.sounds_at)],
+    key="written_for",
+    on_change=choose_written_for,
+    help="Schreibt die Stimme so um, dass das Instrument die Originaltöne spielt. "
+    "Das Altsaxophon (Es) bekommt sie eine große Sexte höher: Für ein klingendes C steht "
+    "dort A, aus C-Dur wird A-Dur. Geht davon aus, dass dein Blatt klingend notiert ist.",
 )
 
 with st.expander("Schreibweise"):
     simplify = st.checkbox("Doppelvorzeichen vereinfachen (z. B. fisis als g schreiben)")
     courtesy = st.checkbox("Erinnerungsvorzeichen in Klammern setzen", value=True)
 
-semitones = st.session_state.semitones
+written = 0 if written_for == CONCERT else -audio.INSTRUMENTS[written_for].sounds_at
+semitones = st.session_state.semitones + written
 original = score.make_part(root, voice)
 result = score.make_part(root, voice, semitones, title, simplify, courtesy)
 old_key = transpose.key_name(transpose.first_key(original.find("part")))
@@ -396,6 +420,10 @@ st.markdown(
     if semitones
     else f"**Originaltonhöhe** · {old_key}"
 )
+if written:
+    own = st.session_state.semitones
+    st.caption(f"Notiert für {written_for}: {written:+d} Halbtöne gegenüber dem Klang"
+               + (f", dazu {own:+d} von dir eingestellt" if own else "") + ".")
 
 result_xml = score.to_xml(result)
 try:

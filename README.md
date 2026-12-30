@@ -18,6 +18,8 @@ Tonartvorzeichnung und korrekt gesetzten Versetzungszeichen.
 - **Stimme wählen:** jede Notenzeile einzeln, bei mehrstimmigen Zeilen auch nur
   Ober- oder Unterstimme
 - **Transponieren:** ±1 Halbton und ±1 Oktave per Knopf, bis ±2 Oktaven
+- **Notieren für:** Stimme für transponierende Instrumente umschreiben, z. B. für das
+  Altsaxophon (Es) eine große Sexte höher (aus C-Dur wird A-Dur)
 - **Korrigieren:** Note für Note durchgehen (Buttons oder Pfeiltasten), falsch
   erkannte Töne höher oder tiefer setzen, dazu die ungefähre Stelle der Vorlage
 - **Anhören:** Einzelstimme mit Klavier, Saxophonen, Klarinette, Flöte, Streichern und
@@ -74,7 +76,7 @@ danach neu gesetzt: gültig bis Taktende, nur in ihrer Oktave, nicht wiederholt 
   [MuseScore](https://musescore.org) ausbessern, hier wieder hochladen.
 - Die Wiedergabe führt Wiederholungen und Klammern aus. Vorschlagsnoten, Dynamik und
   Artikulation werden nicht berücksichtigt.
-- Bei transponierenden Instrumenten verschiebt das Tool die notierten Töne.
+- „Notieren für“ setzt voraus, dass die Vorlage klingend notiert ist.
 
 ## Aufbau
 
