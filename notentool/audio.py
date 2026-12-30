@@ -211,13 +211,12 @@ def make_mp3(
     instrument: Instrument,
     bpm: int,
     first_measure: int = 1,
-    as_sounding: bool = False,
+    shift: int = 0,
 ) -> bytes:
     """`as_sounding`: so klingend, wie das echte Instrument die Noten spielt."""
     events = tones(score, first_measure)
-    if as_sounding:
-        for tone in events:
-            tone.pitch += instrument.sounds_at
+    for tone in events:  # von der Notation zum klingenden Ton
+        tone.pitch += shift
     samples = load_samples(instrument, {t.pitch for t in events})
     if not samples:
         raise AudioError("Ab diesem Takt gibt es keine spielbaren Töne.")
