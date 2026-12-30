@@ -246,6 +246,28 @@ def extract_voice(root: ET.Element, voice: Voice) -> ET.Element:
     return score
 
 
+def _set_clef(part: ET.Element, sign: str) -> None:
+    """Setzt das ganze Stück in einen Schlüssel; die Töne bleiben gleich."""
+    for measure in part.findall("measure"):
+        for attributes in measure.findall("attributes"):
+            for clef in attributes.findall("clef"):
+                attributes.remove(clef)
+            if len(attributes) == 0:
+                measure.remove(attributes)
+    first = part.find("measure")
+    attributes = first.find("attributes")
+    if attributes is None:
+        attributes = ET.Element("attributes")
+        first.insert(0, attributes)
+    clef = ET.Element("clef")
+    ET.SubElement(clef, "sign").text = sign
+    ET.SubElement(clef, "line").text = {"G": "2", "F": "4"}[sign]
+    # Reihenfolge laut MusicXML: vor diesen Angaben, nach Tonart und Taktart
+    position = next((i for i, e in enumerate(attributes)
+                     if e.tag in {"staff-details", "transpose", "measure-style"}), len(attributes))
+    attributes.insert(position, clef)
+
+
 def make_part(
     root: ET.Element,
     voice: Voice,
@@ -253,11 +275,14 @@ def make_part(
     title: str = "",
     simplify: bool = False,
     courtesy: bool = True,
+    clef: str = "",
 ) -> ET.Element:
     """Stimme herauslösen, transponieren und Vorzeichen neu setzen."""
     score = extract_voice(root, voice)
     score.find("work/work-title").text = title
     part = score.find("part")
+    if clef:
+        _set_clef(part, clef)
     transpose_part(part, semitones, simplify)
     write_accidentals(part, courtesy)
     return score

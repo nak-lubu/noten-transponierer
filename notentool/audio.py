@@ -39,28 +39,29 @@ class Instrument:
     sound: str
     sustained: bool = True  # False: Ton verklingt von selbst (Klavier, Gitarre)
     sounds_at: int = 0  # klingende gegenüber notierter Tonhöhe in Halbtönen
+    clef: str = ""  # üblicher Schlüssel (G oder F), wenn für das Instrument notiert wird
 
 
 INSTRUMENTS = {
     "Klavier": Instrument("acoustic_grand_piano", False),
-    "Altsaxophon (Es)": Instrument("alto_sax", sounds_at=-9),
-    "Tenorsaxophon (B)": Instrument("tenor_sax", sounds_at=-14),
-    "Sopransaxophon (B)": Instrument("soprano_sax", sounds_at=-2),
-    "Baritonsaxophon (Es)": Instrument("baritone_sax", sounds_at=-21),
-    "Klarinette (B)": Instrument("clarinet", sounds_at=-2),
+    "Altsaxophon (Es)": Instrument("alto_sax", sounds_at=-9, clef="G"),
+    "Tenorsaxophon (B)": Instrument("tenor_sax", sounds_at=-14, clef="G"),
+    "Sopransaxophon (B)": Instrument("soprano_sax", sounds_at=-2, clef="G"),
+    "Baritonsaxophon (Es)": Instrument("baritone_sax", sounds_at=-21, clef="G"),
+    "Klarinette (B)": Instrument("clarinet", sounds_at=-2, clef="G"),
     "Querflöte": Instrument("flute"),
     "Blockflöte": Instrument("recorder"),
     "Oboe": Instrument("oboe"),
-    "Fagott": Instrument("bassoon"),
-    "Trompete (B)": Instrument("trumpet", sounds_at=-2),
-    "Horn (F)": Instrument("french_horn", sounds_at=-7),
+    "Fagott": Instrument("bassoon", clef="F"),
+    "Trompete (B)": Instrument("trumpet", sounds_at=-2, clef="G"),
+    "Horn (F)": Instrument("french_horn", sounds_at=-7, clef="G"),
     "Posaune": Instrument("trombone"),
     "Tuba": Instrument("tuba"),
     "Violine": Instrument("violin"),
     "Bratsche": Instrument("viola"),
     "Cello": Instrument("cello"),
-    "Kontrabass": Instrument("contrabass", sounds_at=-12),
-    "Gitarre": Instrument("acoustic_guitar_nylon", False, -12),
+    "Kontrabass": Instrument("contrabass", sounds_at=-12, clef="F"),
+    "Gitarre": Instrument("acoustic_guitar_nylon", False, -12, "G"),
     "Harfe": Instrument("orchestral_harp", False),
     "Orgel": Instrument("church_organ"),
     "Akkordeon": Instrument("accordion"),
