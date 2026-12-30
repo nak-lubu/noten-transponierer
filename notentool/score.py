@@ -288,6 +288,68 @@ def make_part(
     return score
 
 
+def make_full(
+    root: ET.Element,
+    semitones: int = 0,
+    title: str = "",
+    simplify: bool = False,
+    courtesy: bool = True,
+) -> ET.Element:
+    """Das ganze Stück mit allen Stimmen, transponiert und mit neuen Vorzeichen."""
+    score = copy.deepcopy(root)
+    work = score.find("work")
+    if work is None:
+        work = ET.Element("work")
+        score.insert(0, work)
+    work_title = work.find("work-title")
+    if work_title is None:
+        work_title = ET.SubElement(work, "work-title")
+    work_title.text = title
+    for tag in ("movement-title", "defaults", "credit"):  # Layout und Texte der Vorlage
+        for child in score.findall(tag):
+            score.remove(child)
+    for part in score.findall("part"):
+        for measure in part.findall("measure"):
+            for child in measure.findall("print"):
+                measure.remove(child)
+            for style in measure.iterfind("barline/bar-style"):
+                if style.text == "heavy-heavy":  # homr schreibt Schlussstriche so
+                    style.text = "light-heavy"
+            _free_stems(measure)
+        transpose_part(part, semitones, simplify)
+        write_accidentals(part, courtesy)
+    _single_tempo(score)
+    return score
+
+
+def _single_tempo(score: ET.Element) -> None:
+    """Tempoangaben nur über der obersten Zeile; für Einzelstimmen stehen sie überall."""
+
+    def marks(measure: ET.Element) -> list[ET.Element]:
+        return [d for d in measure.findall("direction")
+                if d.find("direction-type/metronome") is not None
+                or (d.find("sound") is not None and d.find("sound").get("tempo"))]
+
+    first, *others = [p.findall("measure") for p in score.findall("part")]
+    for measures in others:
+        for top, measure in zip(first, measures):
+            if marks(top):
+                for mark in marks(measure):
+                    measure.remove(mark)
+
+
+def _free_stems(measure: ET.Element) -> None:
+    """Halsrichtung neu bestimmen lassen, wo eine Notenzeile nur eine Stimme hat."""
+    staves: dict[int, list[ET.Element]] = {}
+    for note in measure.findall("note"):
+        staves.setdefault(_staff_of(note), []).append(note)
+    for notes in staves.values():
+        if len({n.findtext("voice") for n in notes}) <= 1:
+            for note in notes:
+                for stem in note.findall("stem"):
+                    note.remove(stem)
+
+
 def find_title(root: ET.Element) -> str:
     return (root.findtext("work/work-title") or root.findtext("movement-title") or "").strip()
 

@@ -85,15 +85,17 @@ def _draw_tempo(svg: str) -> str:
     return re.sub(r'<g [^>]*class="tempo"[^>]*>.*?</g>', group, svg, flags=re.S)
 
 
-def render_svg(xml: str) -> list[str]:
+def render_svg(xml: str, staves: int = 1) -> list[str]:
+    """`staves`: Notenzeilen je System; Partituren werden kleiner gesetzt."""
+    scale = 100 if staves == 1 else 75 if staves <= 6 else max(35, 450 // staves)
     # Verovio kennt den Schriftpfad nur im importierenden Thread; Streamlit nutzt andere.
     toolkit = verovio.toolkit(False)
     toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
     toolkit.setOptions(
         {
-            "pageWidth": 2100,
-            "pageHeight": 2970,
-            "scale": 100,  # Notenzeile 7,2 mm hoch, üblich für Einzelstimmen
+            "pageWidth": 2100 * 100 // scale,
+            "pageHeight": 2970 * 100 // scale,
+            "scale": scale,  # 100: Notenzeile 7,2 mm hoch, üblich für Einzelstimmen
             "header": "auto",
             "footer": "none",
             "breaks": "auto",

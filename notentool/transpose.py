@@ -191,7 +191,7 @@ def _shift_root(parent: ET.Element, prefix: str, interval: Interval) -> None:
 
 
 def transpose_part(part: ET.Element, semitones: int, simplify: bool = False) -> None:
-    """Transponiert eine einzeilige Stimme an Ort und Stelle.
+    """Transponiert eine Stimme (auch mit mehreren Notenzeilen) an Ort und Stelle.
 
     Die Versetzungszeichen passen danach noch nicht: `write_accidentals` aufrufen.
     """
@@ -204,12 +204,14 @@ def transpose_part(part: ET.Element, semitones: int, simplify: bool = False) -> 
                 if fifths is not None:
                     old = int(fifths.text or 0)
                     interval = choose_interval(semitones, old)
-                    fifths.text = str(old + interval.fifths)
-                    # Auflösungszeichen der alten Tonart gelten nicht mehr
-                    key = element.find("key")
-                    cancel = key.find("cancel") if key is not None else None
-                    if cancel is not None:
-                        key.remove(cancel)
+                    for key in element.findall("key"):  # evtl. je Notenzeile eine
+                        fifths = key.find("fifths")
+                        if fifths is not None:
+                            fifths.text = str(int(fifths.text or 0) + interval.fifths)
+                        # Auflösungszeichen der alten Tonart gelten nicht mehr
+                        cancel = key.find("cancel")
+                        if cancel is not None:
+                            key.remove(cancel)
             elif element.tag == "harmony":
                 for tag in ("root", "bass"):
                     for parent in element.iter(tag):

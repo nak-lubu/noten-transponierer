@@ -1,4 +1,4 @@
-"""Einzelstimme mit Instrumentenklang als MP3 erzeugen.
+"""Einzelstimme oder ganzes Stück mit Instrumentenklang als MP3 erzeugen.
 
 Die Klänge stammen aus dem SoundFont FluidR3_GM (Frank Wen, CC BY 3.0) in der
 Fassung von https://github.com/gleitz/midi-js-soundfonts. Jedes Instrument wird
@@ -76,40 +76,61 @@ class Tone:
     pitch: int  # MIDI-Nummer
 
 
+def _concert_offset(part: ET.Element) -> int:
+    """Halbtöne vom notierten zum klingenden Ton laut <transpose> der Partitur."""
+    transpose = part.find("measure/attributes/transpose")
+    if transpose is None:
+        return 0
+    return round(float(transpose.findtext("chromatic") or 0)
+                 + 12 * float(transpose.findtext("octave-change") or 0))
+
+
 def tones(score: ET.Element, first_measure: int = 1) -> list[Tone]:
-    """Klingende Töne ab einem Takt; Überbindungen werden zu einem Ton."""
-    """Alle Töne in Spielreihenfolge, Wiederholungen ausgeführt."""
-    result: list[Tone] = []
-    open_ties: dict[int, Tone] = {}
-    divisions, position = 1.0, 0.0
-    part = score.find("part")
-    measures = []
-    for measure in part.findall("measure"):
-        divisions = float(measure.findtext("attributes/divisions") or divisions)
-        measures.append((*timeline(measure), divisions))
-    order = [index for index, _ in play_order(part)]
+    """Klingende Töne aller Stimmen ab einem Takt in Spielreihenfolge.
+
+    Wiederholungen sind ausgeführt, Überbindungen ein einziger Ton. Taktweise
+    bleiben alle Stimmen zusammen, auch wenn einer davon Notenwerte fehlen.
+    """
+    parts = score.findall("part")
+    contents = []  # je Stimme und Takt: (Inhalt, Länge in Vierteln, divisions)
+    for part in parts:
+        divisions, measures = 1.0, []
+        for measure in part.findall("measure"):
+            divisions = float(measure.findtext("attributes/divisions") or divisions)
+            items, length = timeline(measure)
+            measures.append((items, length / divisions, divisions))
+        contents.append(measures)
+    order = [index for index, _ in play_order(parts[0])]
     if first_measure - 1 in order:
         order = order[order.index(first_measure - 1):]
-    for index in order:
-        items, length, divisions = measures[index]
-        for onset, duration, element in sorted(items, key=lambda i: i[0]):
-            pitch = element.find("pitch") if element.tag == "note" else None
-            if pitch is None or not duration:
-                continue
-            key = round(midi(*_read_pitch(pitch)))
-            start = position + onset / divisions
-            end = start + duration / divisions
-            ties = {t.get("type") for t in element.findall("tie")}
-            tone = open_ties.pop(key, None) if "stop" in ties else None
-            if tone is not None and abs(tone.start + tone.length - start) < 0.01:
-                tone.length = end - tone.start
-            else:
-                tone = Tone(start, end - start, key)
-                result.append(tone)
-            if "start" in ties:
-                open_ties[key] = tone
-        position += length / divisions
-    return result
+
+    found: dict[tuple[float, int], Tone] = {}
+    for part, measures in zip(parts, contents):
+        offset = _concert_offset(part) if len(parts) > 1 else 0
+        open_ties: dict[tuple[str, int], Tone] = {}
+        position = 0.0
+        for index in order:
+            items, _, divisions = measures[index] if index < len(measures) else ([], 0, 1)
+            for onset, duration, element in sorted(items, key=lambda i: i[0]):
+                pitch = element.find("pitch") if element.tag == "note" else None
+                if pitch is None or not duration:
+                    continue
+                key = round(midi(*_read_pitch(pitch))) + offset
+                place = (element.findtext("staff") or "1", key)
+                start = position + onset / divisions
+                end = start + duration / divisions
+                ties = {t.get("type") for t in element.findall("tie")}
+                tone = open_ties.pop(place, None) if "stop" in ties else None
+                if tone is not None and abs(tone.start + tone.length - start) < 0.01:
+                    tone.length = max(tone.length, end - tone.start)
+                else:
+                    # Derselbe Ton in mehreren Stimmen klingt einmal, nicht doppelt laut
+                    tone = found.setdefault((round(start, 3), key), Tone(start, 0, key))
+                    tone.length = max(tone.length, end - start)
+                if "start" in ties:
+                    open_ties[place] = tone
+            position += max(m[index][1] for m in contents if index < len(m))
+    return sorted(found.values(), key=lambda t: t.start)
 
 
 def _sound_file(sound: str) -> dict[str, str]:
@@ -214,7 +235,7 @@ def make_mp3(
     first_measure: int = 1,
     shift: int = 0,
 ) -> bytes:
-    """`as_sounding`: so klingend, wie das echte Instrument die Noten spielt."""
+    """`shift`: Halbtöne von der Notation zum klingenden Ton des Instruments."""
     events = tones(score, first_measure)
     for tone in events:  # von der Notation zum klingenden Ton
         tone.pitch += shift
